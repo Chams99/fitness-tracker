@@ -1072,23 +1072,25 @@ class TrackerRepository {
 
   Future<BackupData> snapshot() => db.transaction(_snapshot);
 
-  Future<BackupData> _snapshot() async => BackupData(
-    exercises: (await (db.select(
-      db.exercises,
-    )..orderBy([(e) => OrderingTerm.asc(e.id)])).get()).map(_exercise),
-    entries: _readEntries(await _entriesQuery().get()),
-    goals: (await (db.select(
-      db.goals,
-    )..orderBy([(g) => OrderingTerm.asc(g.exerciseId)])).get()).map(_goal),
-    preferences: _preferences(
-      await db.select(db.appPreferences).getSingleOrNull(),
-    ),
-    body: await _bodySnapshot(),
-    receipts: {
-      for (final r in await db.select(db.importReceipts).get())
-        r.fingerprint: DateTime.parse(r.importedAt),
-    },
-  );
+  Future<BackupData> _snapshot() async {
+    final preferenceRow = await db.select(db.appPreferences).getSingleOrNull();
+    return BackupData(
+      exercises: (await (db.select(
+        db.exercises,
+      )..orderBy([(e) => OrderingTerm.asc(e.id)])).get()).map(_exercise),
+      entries: _readEntries(await _entriesQuery().get()),
+      goals: (await (db.select(
+        db.goals,
+      )..orderBy([(g) => OrderingTerm.asc(g.exerciseId)])).get()).map(_goal),
+      preferences: _preferences(preferenceRow),
+      restTimerEnabled: preferenceRow?.restTimerEnabled ?? false,
+      body: await _bodySnapshot(),
+      receipts: {
+        for (final r in await db.select(db.importReceipts).get())
+          r.fingerprint: DateTime.parse(r.importedAt),
+      },
+    );
+  }
 
   /// The transfer layer computes a complete write plan from the current snapshot.
   /// For replacement, [recover] must finish successfully before any deletion.
@@ -1175,6 +1177,11 @@ class TrackerRepository {
       }
     });
     await savePreferences(write.data.preferences);
+    if (write.replace) {
+      if (write.data.restTimerEnabled case final enabled?) {
+        await saveRestTimerEnabled(enabled);
+      }
+    }
     if (write.data.body case final body?) {
       await saveProfileDetails(body.profile);
     }

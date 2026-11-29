@@ -356,6 +356,7 @@ class BackupData {
     required this.preferences,
     required Map<String, DateTime> receipts,
     this.body,
+    this.restTimerEnabled,
   }) : exercises = List.unmodifiable(exercises),
        entries = List.unmodifiable(entries),
        goals = List.unmodifiable(goals),
@@ -365,6 +366,7 @@ class BackupData {
   final List<Goal> goals;
   final Preferences preferences;
   final Map<String, DateTime> receipts;
+  final bool? restTimerEnabled;
   // Version 1 backups omit this data entirely.
   final BodyData? body;
 }

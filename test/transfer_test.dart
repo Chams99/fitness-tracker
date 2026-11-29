@@ -14,6 +14,7 @@ BackupData data({
   Map<String, DateTime> receipts = const {},
   BodyData? body,
   Preferences preferences = defaultPreferences,
+  bool? restTimerEnabled,
 }) => BackupData(
   exercises: exercises,
   entries: entries,
@@ -21,6 +22,7 @@ BackupData data({
   preferences: preferences,
   receipts: receipts,
   body: body,
+  restTimerEnabled: restTimerEnabled,
 );
 Exercise exercise(
   String id,
@@ -57,6 +59,40 @@ Entry entry(
 );
 
 void main() {
+  test('full backups round-trip timer state and preserve legacy omission', () {
+    final enabled = encodeBackup(data(restTimerEnabled: true), time);
+    expect(enabled, contains('"schemaVersion": 6'));
+    expect(enabled, contains('"restTimerEnabled": true'));
+    expect(decodeBackup(enabled, today).restTimerEnabled, isTrue);
+
+    final disabled = encodeBackup(data(restTimerEnabled: false), time);
+    expect(disabled, contains('"schemaVersion": 6'));
+    expect(disabled, contains('"restTimerEnabled": false'));
+    expect(decodeBackup(disabled, today).restTimerEnabled, isFalse);
+
+    final push = exercise('push', 'Push-ups', Measurement.repetitions);
+    final ordered = encodeBackup(
+      data(
+        exercises: [push],
+        preferences: (
+          appearance: Appearance.system,
+          duration: DurationStyle.clock,
+          haptics: true,
+          overviewExerciseOrder: [push.id],
+        ),
+        restTimerEnabled: true,
+      ),
+      time,
+    );
+    expect(decodeBackup(ordered, today).preferences.overviewExerciseOrder, [
+      push.id,
+    ]);
+
+    final legacy = encodeBackup(data(), time);
+    expect(legacy, isNot(contains('restTimerEnabled')));
+    expect(decodeBackup(legacy, today).restTimerEnabled, isNull);
+  });
+
   test('AI example and copied prompt share the validated contract', () {
     final example = activityExample(today);
     final batch = decodeActivity(example, today);

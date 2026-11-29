@@ -12,6 +12,7 @@ const backupVersion = 2;
 const heightUnitBackupVersion = 3;
 const activityBackupVersion = 4;
 const exerciseOrderBackupVersion = 5;
+const restTimerBackupVersion = 6;
 const activityImportVersion = 2;
 const legacyMeasurements = [Measurement.repetitions, Measurement.duration];
 const maxTransferBytes = 20 * 1024 * 1024;
@@ -204,7 +205,7 @@ _Field _root(
     _ => null,
   };
   final isBackup = format == backupFormat;
-  final latest = isBackup ? exerciseOrderBackupVersion : activityImportVersion;
+  final latest = isBackup ? restTimerBackupVersion : activityImportVersion;
   if (version != null && (version < transferVersion || version > latest)) {
     throw FormatException(
       'Version $version is not supported. This app reads versions 1 through $latest.',
@@ -213,7 +214,8 @@ _Field _root(
   final optionalBody =
       isBackup &&
       (version == activityBackupVersion ||
-          version == exerciseOrderBackupVersion);
+          version == exerciseOrderBackupVersion ||
+          version == restTimerBackupVersion);
   final requiredBody =
       isBackup &&
       (version == backupVersion || version == heightUnitBackupVersion);
@@ -345,6 +347,8 @@ Map<String, Object?> _backupJson(BackupData data) => {
     'haptics': data.preferences.haptics,
     if (data.preferences.overviewExerciseOrder.isNotEmpty)
       'overviewExerciseOrder': data.preferences.overviewExerciseOrder,
+    if (data.restTimerEnabled != null)
+      'restTimerEnabled': data.restTimerEnabled,
   },
   'importReceipts': [
     for (final id in (data.receipts.keys.toList()..sort()))
@@ -379,6 +383,7 @@ String encodeBackup(BackupData data, DateTime exportedAt) => _pretty.convert({
 });
 
 int _backupVersion(BackupData data) {
+  if (data.restTimerEnabled != null) return restTimerBackupVersion;
   if (data.preferences.overviewExerciseOrder.isNotEmpty) {
     return exerciseOrderBackupVersion;
   }
@@ -547,12 +552,18 @@ BackupData decodeBackup(String text, CalendarDay today) {
   final settings = root.get('settings')
     ..object(
       ['appearance', 'duration', 'haptics'],
-      optional: version == exerciseOrderBackupVersion
-          ? ['overviewExerciseOrder']
-          : const [],
+      optional: [
+        if (version >= exerciseOrderBackupVersion) 'overviewExerciseOrder',
+        if (version >= restTimerBackupVersion) 'restTimerEnabled',
+      ],
     );
   final overviewExerciseOrder = <String>[];
-  if (version == exerciseOrderBackupVersion) {
+  final hasOverviewExerciseOrder =
+      version == exerciseOrderBackupVersion ||
+      (settings.value as Map<String, Object?>).containsKey(
+        'overviewExerciseOrder',
+      );
+  if (hasOverviewExerciseOrder) {
     final ids = settings
         .get('overviewExerciseOrder')
         .list(limit: maxTransferExercises);
@@ -603,6 +614,9 @@ BackupData decodeBackup(String text, CalendarDay today) {
       haptics: settings.get('haptics').boolean(),
       overviewExerciseOrder: overviewExerciseOrder,
     ),
+    restTimerEnabled: version >= restTimerBackupVersion
+        ? settings.get('restTimerEnabled').boolean()
+        : null,
   );
 }
 

@@ -331,7 +331,7 @@ void main() {
           backupFingerprint(await restored.snapshot()),
           backupFingerprint(merged),
         );
-        expect(await restored.watchRestTimerEnabled().first, isFalse);
+        expect(await restored.watchRestTimerEnabled().first, isTrue);
       },
     );
   }
@@ -963,7 +963,7 @@ void main() {
     expect(profile.details, localDetails);
     final current = await repo.snapshot();
     final backup = encodeBackup(current, now);
-    expect(backup, contains('"schemaVersion": 3'));
+    expect(backup, contains('"schemaVersion": 6'));
     expect(decodeBackup(backup, today).body!.profile, localDetails);
     expect(backup, isNot(contains('"photo"')));
     expect(
@@ -977,11 +977,13 @@ void main() {
       preferences: defaultPreferences,
       receipts: {},
     );
+    await repo.saveRestTimerEnabled(true);
     final oldBackup = decodeBackup(encodeBackup(legacy, now), today);
     await repo.restore(
       (local) => planBackup(local, oldBackup, RestoreMode.replace).write,
       recover: (_) async {},
     );
+    expect(await repo.watchRestTimerEnabled().first, isTrue);
     expect((await repo.snapshot()).body!.weighIns, [weight]);
     expect((await repo.watchProfile().first).details, localDetails);
 

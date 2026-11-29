@@ -118,6 +118,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
         );
         return;
       }
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (mounted) setState(() => _repeatBusy = false);
       await showLogSheet(
         context,
@@ -332,13 +333,15 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                             ),
                     QuietButton(
                       'Add',
-                      () => showLogSheet(
-                        context,
-                        request: LogRequest(
-                          day: _allActivity ? today : _selected,
-                          exercise: selectedExercise,
-                        ),
-                      ),
+                      _repeatBusy
+                          ? null
+                          : () => showLogSheet(
+                              context,
+                              request: LogRequest(
+                                day: _allActivity ? today : _selected,
+                                exercise: selectedExercise,
+                              ),
+                            ),
                       icon: LucideIcons.plus,
                     ),
                   ],

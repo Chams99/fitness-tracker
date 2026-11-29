@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:fitness_tracker/app/providers.dart';
 import 'package:fitness_tracker/app/theme.dart';
@@ -11,7 +13,149 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+class _PendingEntriesRepository extends TrackerRepository {
+  _PendingEntriesRepository(
+    super.database, {
+    required this.pending,
+    required super.now,
+  });
+
+  final Completer<List<Entry>> pending;
+
+  @override
+  Stream<List<Entry>> watchEntries({
+    String? exerciseId,
+    CalendarDay? day,
+    String search = '',
+    int? limit,
+    int offset = 0,
+    bool includeArchived = false,
+  }) => pending.future.asStream();
+}
+
 void main() {
+  testWidgets('repeat loading keeps Add visible but prevents a second sheet', (
+    tester,
+  ) async {
+    final now = DateTime(2026, 11, 13, 12);
+    final pending = Completer<List<Entry>>();
+    final repo = _PendingEntriesRepository(
+      TrackerDatabase(NativeDatabase.memory()),
+      pending: pending,
+      now: () => now,
+    );
+    final exercise = await repo.createExercise(
+      'Push-ups',
+      Measurement.repetitions,
+    );
+    await repo.log([
+      EntryDraft(
+        exerciseId: exercise.id,
+        day: CalendarDay.fromDate(now),
+        sets: [(id: null, value: 12, reps: null)],
+      ),
+    ]);
+    final snapshot = await repo.snapshot();
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            repositoryProvider.overrideWithValue(repo),
+            nowProvider.overrideWithValue(() => now),
+          ],
+          child: MaterialApp(
+            theme: trackerTheme(Brightness.light),
+            home: const Scaffold(body: HistoryPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Day actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Repeat workout'));
+      await tester.pump();
+
+      expect(find.text('Add'), findsOneWidget);
+      await tester.tap(find.text('Add'));
+      await tester.pump();
+      expect(find.byTooltip('Cancel entry'), findsNothing);
+
+      pending.complete(snapshot.entries);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Cancel entry'), findsOneWidget);
+      expect(find.text('Repeat workout'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await repo.close();
+    }
+  });
+
+  testWidgets('repeat aborts behind another route and can be retried', (
+    tester,
+  ) async {
+    final now = DateTime(2026, 11, 13, 12);
+    final pending = Completer<List<Entry>>();
+    final repo = _PendingEntriesRepository(
+      TrackerDatabase(NativeDatabase.memory()),
+      pending: pending,
+      now: () => now,
+    );
+    final exercise = await repo.createExercise(
+      'Push-ups',
+      Measurement.repetitions,
+    );
+    await repo.log([
+      EntryDraft(
+        exerciseId: exercise.id,
+        day: CalendarDay.fromDate(now),
+        sets: [(id: null, value: 12, reps: null)],
+      ),
+    ]);
+    final snapshot = await repo.snapshot();
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            repositoryProvider.overrideWithValue(repo),
+            nowProvider.overrideWithValue(() => now),
+          ],
+          child: MaterialApp(
+            theme: trackerTheme(Brightness.light),
+            home: const Scaffold(body: HistoryPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Day actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Repeat workout'));
+      await tester.pump();
+
+      final navigator = Navigator.of(tester.element(find.byType(HistoryPage)));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(builder: (_) => const SizedBox.shrink()),
+        ),
+      );
+      pending.complete(snapshot.entries);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Cancel entry'), findsNothing);
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Day actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Repeat workout'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Cancel entry'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await repo.close();
+    }
+  });
+
   testWidgets(
     'repeat keeps every entry and measurement editable and saves fresh records',
     (tester) async {
