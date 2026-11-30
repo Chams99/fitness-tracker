@@ -227,10 +227,7 @@ class _LiveWorkoutAction extends ConsumerWidget {
       alignment: AlignmentDirectional.centerStart,
       child: QuietButton(
         session.hasLiveWorkout ? 'Resume live workout' : 'Start live workout',
-        () => showLiveWorkout(
-          context,
-          session: ref.read(liveWorkoutProvider),
-        ),
+        () => showLiveWorkout(context, session: ref.read(liveWorkoutProvider)),
         icon: session.hasLiveWorkout ? LucideIcons.play : LucideIcons.timer,
       ),
     );

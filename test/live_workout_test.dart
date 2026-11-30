@@ -260,7 +260,9 @@ void main() {
       await _tapText(tester, '−15 sec');
       expect(find.text('Rest'), findsOneWidget);
       final stopRest = find.text('Skip rest');
-      final stopLabel = stopRest.evaluate().isEmpty ? find.text('Done') : stopRest;
+      final stopLabel = stopRest.evaluate().isEmpty
+          ? find.text('Done')
+          : stopRest;
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
       await tester.pumpAndSettle();
       await tester.ensureVisible(stopLabel);

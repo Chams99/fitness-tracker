@@ -28,11 +28,9 @@ EntryDraft record(Exercise x, String iso, List<int> values, {String? notes}) =>
     );
 
 Database createHistoricalDatabase(String path, int version) {
-  final schema =
-      jsonDecode(
-            File('docs/schema/drift_schema_v$version.json').readAsStringSync(),
-          )
-          as Map<String, dynamic>;
+  final schema = jsonDecode(
+    File('docs/schema/drift_schema_v$version.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
   final database = sqlite3.open(path);
   try {
     for (final entity in schema['fixed_sql'] as List<dynamic>) {
@@ -801,66 +799,61 @@ void main() {
     expect(await migrated.watchRestTimerEnabled().first, isTrue);
   });
 
-  test(
-    'migration preserves v1 records and enables persistent body data',
-    () async {
-      final directory = await Directory.systemTemp.createTemp('fitness-v1-');
-      addTearDown(() => directory.delete(recursive: true));
-      final file = p.join(directory.path, 'fitness.sqlite');
-      final old = createHistoricalDatabase(file, 1);
-      try {
-        final stamp = now.toUtc().toIso8601String();
-        old.execute(
-          "INSERT INTO exercises VALUES ('push', 'Push-ups', 'push-ups', 'repetitions', 0, ?, ?)",
-          [stamp, stamp],
-        );
-        old.execute(
-          "INSERT INTO entries VALUES ('entry', 'push', ?, 'Existing', 1, ?, ?)",
-          [today.iso, stamp, stamp],
-        );
-        old.execute("INSERT INTO exercise_sets VALUES ('set', 'entry', 0, 18)");
-        old.execute("INSERT INTO goals VALUES ('push', 25, NULL, ?)", [stamp]);
-        old.execute(
-          "INSERT INTO app_preferences VALUES (1, 'dark', 'clock', 0)",
-        );
-      } finally {
-        old.close();
-      }
-
-      final migrated = TrackerRepository(
-        TrackerDatabase(NativeDatabase(File(file))),
-        now: () => now,
+  test('migration preserves v1 records and enables persistent body data', () async {
+    final directory = await Directory.systemTemp.createTemp('fitness-v1-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = p.join(directory.path, 'fitness.sqlite');
+    final old = createHistoricalDatabase(file, 1);
+    try {
+      final stamp = now.toUtc().toIso8601String();
+      old.execute(
+        "INSERT INTO exercises VALUES ('push', 'Push-ups', 'push-ups', 'repetitions', 0, ?, ?)",
+        [stamp, stamp],
       );
-      try {
-        final snapshot = await migrated.snapshot();
-        expect(snapshot.entries.single.latest, 18);
-        expect(snapshot.entries.single.notes, 'Existing');
-        expect(snapshot.entries.single.sets.single.id, 'set');
-        expect(snapshot.exercises.single.trackSets, isTrue);
-        expect(snapshot.goals.single.target, 25);
-        expect(snapshot.preferences.appearance, Appearance.dark);
-        expect(snapshot.body!.profile, defaultProfileDetails);
-        await migrated.saveProfileDetails((
-          displayName: 'Sam',
-          heightMillimeters: 1785,
-          heightUnit: HeightUnit.cm,
-          weightUnit: WeightUnit.lb,
-        ));
-        await migrated.saveWeighIn((day: today, grams: 81250));
-      } finally {
-        await migrated.close();
-      }
-
-      final reopened = TrackerRepository(
-        TrackerDatabase(NativeDatabase(File(file))),
+      old.execute(
+        "INSERT INTO entries VALUES ('entry', 'push', ?, 'Existing', 1, ?, ?)",
+        [today.iso, stamp, stamp],
       );
-      addTearDown(reopened.close);
-      final snapshot = await reopened.snapshot();
+      old.execute("INSERT INTO exercise_sets VALUES ('set', 'entry', 0, 18)");
+      old.execute("INSERT INTO goals VALUES ('push', 25, NULL, ?)", [stamp]);
+      old.execute("INSERT INTO app_preferences VALUES (1, 'dark', 'clock', 0)");
+    } finally {
+      old.close();
+    }
+
+    final migrated = TrackerRepository(
+      TrackerDatabase(NativeDatabase(File(file))),
+      now: () => now,
+    );
+    try {
+      final snapshot = await migrated.snapshot();
       expect(snapshot.entries.single.latest, 18);
-      expect(snapshot.body!.profile.displayName, 'Sam');
-      expect(snapshot.body!.weighIns, [(day: today, grams: 81250)]);
-    },
-  );
+      expect(snapshot.entries.single.notes, 'Existing');
+      expect(snapshot.entries.single.sets.single.id, 'set');
+      expect(snapshot.exercises.single.trackSets, isTrue);
+      expect(snapshot.goals.single.target, 25);
+      expect(snapshot.preferences.appearance, Appearance.dark);
+      expect(snapshot.body!.profile, defaultProfileDetails);
+      await migrated.saveProfileDetails((
+        displayName: 'Sam',
+        heightMillimeters: 1785,
+        heightUnit: HeightUnit.cm,
+        weightUnit: WeightUnit.lb,
+      ));
+      await migrated.saveWeighIn((day: today, grams: 81250));
+    } finally {
+      await migrated.close();
+    }
+
+    final reopened = TrackerRepository(
+      TrackerDatabase(NativeDatabase(File(file))),
+    );
+    addTearDown(reopened.close);
+    final snapshot = await reopened.snapshot();
+    expect(snapshot.entries.single.latest, 18);
+    expect(snapshot.body!.profile.displayName, 'Sam');
+    expect(snapshot.body!.weighIns, [(day: today, grams: 81250)]);
+  });
 
   test('v3 profiles keep their height, avatar and weight unit', () async {
     final directory = await Directory.systemTemp.createTemp('fitness-v3-');
@@ -890,51 +883,54 @@ void main() {
     expect(profile.avatarPreset, AvatarPreset.running);
   });
 
-  test('v2 migration keeps gallery photos and persists preset choices', () async {
-    final directory = await Directory.systemTemp.createTemp('fitness-v2-');
-    addTearDown(() => directory.delete(recursive: true));
-    final file = p.join(directory.path, 'fitness.sqlite');
-    final photo = Uint8List.fromList([1, 2, 3]);
-    final old = createHistoricalDatabase(file, 2);
-    try {
-      old.execute(
-        "INSERT INTO local_profiles (id, display_name, weight_unit, photo) VALUES (1, 'Sam', 'lb', ?)",
-        [photo],
+  test(
+    'v2 migration keeps gallery photos and persists preset choices',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('fitness-v2-');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = p.join(directory.path, 'fitness.sqlite');
+      final photo = Uint8List.fromList([1, 2, 3]);
+      final old = createHistoricalDatabase(file, 2);
+      try {
+        old.execute(
+          "INSERT INTO local_profiles (id, display_name, weight_unit, photo) VALUES (1, 'Sam', 'lb', ?)",
+          [photo],
+        );
+        old.execute('INSERT INTO weigh_ins (day, grams) VALUES (?, 80000)', [
+          today.iso,
+        ]);
+      } finally {
+        old.close();
+      }
+
+      final migrated = TrackerRepository(
+        TrackerDatabase(NativeDatabase(File(file))),
       );
-      old.execute('INSERT INTO weigh_ins (day, grams) VALUES (?, 80000)', [
-        today.iso,
+      try {
+        final profile = await migrated.watchProfile().first;
+        expect(profile.avatarPreset, AvatarPreset.anonymous);
+        expect(profile.photo, photo);
+        await migrated.saveProfileAvatar(AvatarPreset.strength);
+        expect((await migrated.watchProfile().first).photo, isNull);
+        await migrated.saveProfilePhoto(photo);
+        await migrated.saveProfilePhoto(null);
+      } finally {
+        await migrated.close();
+      }
+
+      final reopened = TrackerRepository(
+        TrackerDatabase(NativeDatabase(File(file))),
+      );
+      addTearDown(reopened.close);
+      final profile = await reopened.watchProfile().first;
+      expect(profile.avatarPreset, AvatarPreset.strength);
+      expect(profile.details.displayName, 'Sam');
+      expect(profile.details.weightUnit, WeightUnit.lb);
+      expect((await reopened.snapshot()).body!.weighIns, [
+        (day: today, grams: 80000),
       ]);
-    } finally {
-      old.close();
-    }
-
-    final migrated = TrackerRepository(
-      TrackerDatabase(NativeDatabase(File(file))),
-    );
-    try {
-      final profile = await migrated.watchProfile().first;
-      expect(profile.avatarPreset, AvatarPreset.anonymous);
-      expect(profile.photo, photo);
-      await migrated.saveProfileAvatar(AvatarPreset.strength);
-      expect((await migrated.watchProfile().first).photo, isNull);
-      await migrated.saveProfilePhoto(photo);
-      await migrated.saveProfilePhoto(null);
-    } finally {
-      await migrated.close();
-    }
-
-    final reopened = TrackerRepository(
-      TrackerDatabase(NativeDatabase(File(file))),
-    );
-    addTearDown(reopened.close);
-    final profile = await reopened.watchProfile().first;
-    expect(profile.avatarPreset, AvatarPreset.strength);
-    expect(profile.details.displayName, 'Sam');
-    expect(profile.details.weightUnit, WeightUnit.lb);
-    expect((await reopened.snapshot()).body!.weighIns, [
-      (day: today, grams: 80000),
-    ]);
-  });
+    },
+  );
 
   test(
     'weigh-in edits preserve date order and reject duplicates and stale edits',
@@ -975,67 +971,64 @@ void main() {
     },
   );
 
-  test(
-    'backup restores measurements while the photo and legacy omissions stay local',
-    () async {
-      const localDetails = (
-        displayName: 'Sam',
-        heightMillimeters: 1785,
-        heightUnit: HeightUnit.ftIn,
-        weightUnit: WeightUnit.lb,
-      );
-      final weight = (day: today, grams: 80000);
-      final photo = Uint8List.fromList([1, 2, 3]);
-      await repo.saveProfilePhoto(photo);
-      await repo.saveProfileDetails(localDetails);
-      await repo.saveWeighIn(weight);
-      final profile = await repo.watchProfile().first;
-      expect(profile.photo, photo);
-      expect(profile.details, localDetails);
-      final current = await repo.snapshot();
-      final backup = encodeBackup(current, now);
-      expect(backup, contains('"schemaVersion": 6'));
-      expect(decodeBackup(backup, today).body!.profile, localDetails);
-      expect(backup, isNot(contains('"photo"')));
-      expect(
-        backupFingerprint(decodeBackup(backup, today)),
-        backupFingerprint(current),
-      );
-      final legacy = BackupData(
-        exercises: [],
-        entries: [],
-        goals: [],
-        preferences: defaultPreferences,
-        receipts: {},
-      );
-      await repo.saveRestTimerEnabled(true);
-      final oldBackup = decodeBackup(encodeBackup(legacy, now), today);
-      await repo.restore(
-        (local) => planBackup(local, oldBackup, RestoreMode.replace).write,
-        recover: (_) async {},
-      );
-      expect(await repo.watchRestTimerEnabled().first, isTrue);
-      expect((await repo.snapshot()).body!.weighIns, [weight]);
-      expect((await repo.watchProfile().first).details, localDetails);
+  test('backup restores measurements while the photo and legacy omissions stay local', () async {
+    const localDetails = (
+      displayName: 'Sam',
+      heightMillimeters: 1785,
+      heightUnit: HeightUnit.ftIn,
+      weightUnit: WeightUnit.lb,
+    );
+    final weight = (day: today, grams: 80000);
+    final photo = Uint8List.fromList([1, 2, 3]);
+    await repo.saveProfilePhoto(photo);
+    await repo.saveProfileDetails(localDetails);
+    await repo.saveWeighIn(weight);
+    final profile = await repo.watchProfile().first;
+    expect(profile.photo, photo);
+    expect(profile.details, localDetails);
+    final current = await repo.snapshot();
+    final backup = encodeBackup(current, now);
+    expect(backup, contains('"schemaVersion": 6'));
+    expect(decodeBackup(backup, today).body!.profile, localDetails);
+    expect(backup, isNot(contains('"photo"')));
+    expect(
+      backupFingerprint(decodeBackup(backup, today)),
+      backupFingerprint(current),
+    );
+    final legacy = BackupData(
+      exercises: [],
+      entries: [],
+      goals: [],
+      preferences: defaultPreferences,
+      receipts: {},
+    );
+    await repo.saveRestTimerEnabled(true);
+    final oldBackup = decodeBackup(encodeBackup(legacy, now), today);
+    await repo.restore(
+      (local) => planBackup(local, oldBackup, RestoreMode.replace).write,
+      recover: (_) async {},
+    );
+    expect(await repo.watchRestTimerEnabled().first, isTrue);
+    expect((await repo.snapshot()).body!.weighIns, [weight]);
+    expect((await repo.watchProfile().first).details, localDetails);
 
-      final replacement = BackupData(
-        exercises: [],
-        entries: [],
-        goals: [],
-        preferences: defaultPreferences,
-        receipts: {},
-        body: BodyData(defaultProfileDetails, []),
-      );
-      await repo.restore(
-        (local) => planBackup(local, replacement, RestoreMode.replace).write,
-        recover: (local) async => expect(local.body!.weighIns, [weight]),
-      );
-      final restored = await repo.watchProfile().first;
-      expect(restored.details, defaultProfileDetails);
-      expect(restored.photo, photo);
-      expect(await repo.watchWeighIns().first, isEmpty);
-    },
-  );
+    final replacement = BackupData(
+      exercises: [],
+      entries: [],
+      goals: [],
+      preferences: defaultPreferences,
+      receipts: {},
+      body: BodyData(defaultProfileDetails, []),
+    );
+    await repo.restore(
+      (local) => planBackup(local, replacement, RestoreMode.replace).write,
+      recover: (local) async => expect(local.body!.weighIns, [weight]),
+    );
+    final restored = await repo.watchProfile().first;
+    expect(restored.details, defaultProfileDetails);
+    expect(restored.photo, photo);
+    expect(await repo.watchWeighIns().first, isEmpty);
+  });
 
   test(
     'restore preserves IDs, positions, goals, settings and receipts atomically',
