@@ -795,6 +795,9 @@ class RowLink extends StatelessWidget {
     this.leading,
     this.separator = true,
     this.showChevron = true,
+    this.titleMaxLines,
+    this.titleOverflow,
+    this.titleSemanticsLabel,
     super.key,
   });
   final String title;
@@ -804,6 +807,9 @@ class RowLink extends StatelessWidget {
   final Widget? leading;
   final VoidCallback? onTap;
   final bool separator, showChevron;
+  final int? titleMaxLines;
+  final TextOverflow? titleOverflow;
+  final String? titleSemanticsLabel;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -824,7 +830,13 @@ class RowLink extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title, style: context.type.titleSmall),
+                        Text(
+                          title,
+                          style: context.type.titleSmall,
+                          maxLines: titleMaxLines,
+                          overflow: titleOverflow,
+                          semanticsLabel: titleSemanticsLabel,
+                        ),
                         if (subtitle != null) ...[
                           const SizedBox(height: 2),
                           Text(subtitle!, style: context.type.bodySmall),

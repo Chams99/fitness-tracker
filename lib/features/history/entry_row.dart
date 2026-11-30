@@ -187,6 +187,9 @@ class _EntryRowState extends ConsumerState<EntryRow> {
                   : summary,
               detail: '$show${entry.sets.length > 4 ? ' …' : ''}',
               detailStyle: context.type.labelLarge,
+              titleMaxLines: 1,
+              titleOverflow: TextOverflow.ellipsis,
+              titleSemanticsLabel: exercise.name,
               showChevron: false,
               onTap: _showDetails,
             ),
@@ -213,6 +216,11 @@ class _EntryRowState extends ConsumerState<EntryRow> {
                   Text(
                     widget.showDate ? fullDay(entry.day) : exercise.name,
                     style: context.type.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    semanticsLabel: widget.showDate
+                        ? fullDay(entry.day)
+                        : exercise.name,
                   ),
                   if (widget.showDate || summary != null)
                     Text(

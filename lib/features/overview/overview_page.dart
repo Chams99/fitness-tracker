@@ -13,6 +13,7 @@ import '../../shared/widgets/ui.dart';
 import 'exercise_order_sheet.dart';
 import '../history/entry_row.dart';
 import '../logging/log_page.dart';
+import '../logging/live_workout.dart';
 import '../profile/profile_avatar.dart';
 import '../progress/performance_chart.dart';
 import '../update/android_update_host.dart';
@@ -48,6 +49,7 @@ class OverviewPage extends ConsumerWidget {
                     'Since ${fullDay(overview!.firstDay!)}',
           action: const _ProfileButton(),
         ),
+        const _LiveWorkoutAction(),
         const AndroidUpdateRow(),
         AsyncPanel(
           content,
@@ -215,6 +217,26 @@ class _ProfileButton extends ConsumerWidget {
   }
 }
 
+class _LiveWorkoutAction extends ConsumerWidget {
+  const _LiveWorkoutAction();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(liveWorkoutProvider);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: QuietButton(
+        session.hasLiveWorkout ? 'Resume live workout' : 'Start live workout',
+        () => showLiveWorkout(
+          context,
+          session: ref.read(liveWorkoutProvider),
+        ),
+        icon: session.hasLiveWorkout ? LucideIcons.play : LucideIcons.timer,
+      ),
+    );
+  }
+}
+
 class _OverviewSectionSkeleton extends StatelessWidget {
   const _OverviewSectionSkeleton({
     required this.headingWidth,
@@ -327,6 +349,9 @@ class _ExerciseSummary extends StatelessWidget {
                             child: Text(
                               exercise.name,
                               style: context.type.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              semanticsLabel: exercise.name,
                             ),
                           ),
                         ],

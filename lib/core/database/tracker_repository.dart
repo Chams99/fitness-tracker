@@ -470,9 +470,12 @@ class TrackerRepository {
     CalendarDay day, {
     String? excludingEntryId,
   }) async {
-    final exclude = excludingEntryId == null ? '' : 'AND e.id <> ?';
+    final beforeSameDay = excludingEntryId == null
+        ? '1 = 1'
+        : 'e.entry_order < (SELECT entry_order FROM entries WHERE id = ?)';
     final variables = [
       Variable.withString(exerciseId),
+      Variable.withString(day.iso),
       Variable.withString(day.iso),
       if (excludingEntryId case final id?) Variable.withString(id),
     ];
@@ -481,7 +484,10 @@ class TrackerRepository {
           '''
       SELECT e.activity_date, s.value, s.reps
       FROM entries e JOIN exercise_sets s ON s.entry_id = e.id
-      WHERE e.exercise_id = ? AND e.activity_date <= ? $exclude
+      WHERE e.exercise_id = ? AND (
+        e.activity_date < ? OR
+        (e.activity_date = ? AND $beforeSameDay)
+      )
       ORDER BY e.activity_date DESC, e.entry_order DESC, s.position DESC
       LIMIT 1
       ''',

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -49,8 +47,6 @@ class _ExercisePicker extends ConsumerWidget {
     required this.onCreate,
     required this.search,
     required this.excluded,
-    required this.liveWorkout,
-    this.onStartLiveWorkout,
     this.selected,
     super.key,
   });
@@ -58,8 +54,6 @@ class _ExercisePicker extends ConsumerWidget {
   final VoidCallback onCreate;
   final TextEditingController search;
   final Set<String> excluded;
-  final bool liveWorkout;
-  final VoidCallback? onStartLiveWorkout;
   final String? selected;
 
   @override
@@ -69,18 +63,15 @@ class _ExercisePicker extends ConsumerWidget {
     return ScreenScroll(
       scrollKey: const PageStorageKey('log-exercises'),
       children: [
-        if (!liveWorkout)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Space.md),
-            child: Text('What did you record?', style: context.type.bodyMedium),
-          ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.md),
+          child: Text('What did you record?', style: context.type.bodyMedium),
+        ),
         SearchInput(hint: 'Search exercises', controller: search),
         Wrap(
           spacing: Space.sm,
           children: [
             QuietButton('Create exercise', onCreate, icon: LucideIcons.plus),
-            if (onStartLiveWorkout case final start?)
-              QuietButton('Start live workout', start, icon: LucideIcons.play),
           ],
         ),
         ValueListenableBuilder(
@@ -180,20 +171,6 @@ class _ExercisePicker extends ConsumerWidget {
 
 enum _LogStep { chooseExercise, sets, addExercise, createExercise }
 
-enum _RestTimerOption {
-  minute('1 minute', 60),
-  minuteAndHalf('1 minute 30 seconds', 90),
-  twoMinutes('2 minutes', 120),
-  threeMinutes('3 minutes', 180),
-  fiveMinutes('5 minutes', 300),
-  off('Turn off rest timer');
-
-  const _RestTimerOption(this.label, [this.seconds]);
-
-  final String label;
-  final int? seconds;
-}
-
 class LogPage extends ConsumerStatefulWidget {
   const LogPage({this.request, super.key});
   final LogRequest? request;
@@ -207,16 +184,10 @@ class _LogPageState extends ConsumerState<LogPage> {
   final _form = GlobalKey<FormState>();
   final _search = TextEditingController();
   final _additionalSearch = TextEditingController();
-  final _restSeconds = ValueNotifier<int?>(null);
-  Timer? _restTimer;
-  int _restDuration = 0;
-  int _nextRestDuration = 90;
-  DateTime? _restDeadline;
   late _LogStep _step;
   late _LogStep _pickerBeforeCreate;
   _ExerciseInput? _selectedGroup;
   late CalendarDay _day;
-  bool _liveWorkout = false;
   bool _busy = false, _attempted = false, _confirming = false;
   String? _error;
   Entry? get _entry => widget.request?.entry;
@@ -250,8 +221,6 @@ class _LogPageState extends ConsumerState<LogPage> {
 
   @override
   void dispose() {
-    _restTimer?.cancel();
-    _restSeconds.dispose();
     _search.dispose();
     _additionalSearch.dispose();
     for (final group in _groups) {
@@ -263,18 +232,11 @@ class _LogPageState extends ConsumerState<LogPage> {
   bool get _dirty =>
       _day != (_entry?.day ?? widget.request?.day ?? ref.read(todayProvider)) ||
       _groups.length > 1 ||
-      _groups.any(
-        (group) => group.dirty || group.sets.any((set) => set.completed),
-      );
+      _groups.any((group) => group.dirty);
 
   void _goTo(_LogStep step) {
     FocusScope.of(context).unfocus();
     setState(() => _step = step);
-  }
-
-  void _startLiveWorkout() {
-    FocusScope.of(context).unfocus();
-    setState(() => _liveWorkout = true);
   }
 
   Future<void> _select(Exercise exercise, {bool knownNoHistory = false}) async {
@@ -334,9 +296,6 @@ class _LogPageState extends ConsumerState<LogPage> {
         }
         replacing.exercise = exercise;
         replacing.knownNoHistory = knownNoHistory;
-        for (final set in replacing.sets) {
-          set.completed = false;
-        }
       }
       _error = null;
       _step = _LogStep.sets;
@@ -394,12 +353,7 @@ class _LogPageState extends ConsumerState<LogPage> {
       case _LogStep.addExercise:
         _goTo(_LogStep.sets);
       case _LogStep.chooseExercise:
-        if (_liveWorkout && _groups.isEmpty) {
-          FocusScope.of(context).unfocus();
-          setState(() => _liveWorkout = false);
-        } else {
-          await _close();
-        }
+        await _close();
       case _LogStep.createExercise:
         FocusScope.of(context).unfocus();
         if (editorDirty && !await _discardDraft()) return;
@@ -429,10 +383,6 @@ class _LogPageState extends ConsumerState<LogPage> {
 
   Future<void> _save() async {
     if (_busy || _confirming) return;
-    if (_liveWorkout) {
-      await _finishLiveWorkout();
-      return;
-    }
     setState(() {
       _attempted = true;
       _error = null;
@@ -487,69 +437,6 @@ class _LogPageState extends ConsumerState<LogPage> {
     }
   }
 
-  Future<void> _finishLiveWorkout() async {
-    final completedCount = _groups.fold<int>(
-      0,
-      (sum, group) => sum + group.sets.where((set) => set.completed).length,
-    );
-    if (completedCount == 0) {
-      setState(() => _error = 'Complete at least one set before finishing.');
-      return;
-    }
-
-    final incompleteCount =
-        _groups.fold<int>(0, (sum, group) => sum + group.sets.length) -
-        completedCount;
-    if (incompleteCount > 0) {
-      _confirming = true;
-      final confirmed = await confirmAction(
-        context,
-        title: 'Skip incomplete sets?',
-        message:
-            'Finish with $completedCount completed ${completedCount == 1 ? 'set' : 'sets'} and skip $incompleteCount incomplete ${incompleteCount == 1 ? 'set' : 'sets'}?',
-        label: 'Finish workout',
-      );
-      _confirming = false;
-      if (!mounted || !confirmed) return;
-    }
-
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final drafts = [
-      for (final group in _groups)
-        if (group.sets.any((set) => set.completed))
-          EntryDraft(
-            exerciseId: group.exercise.id,
-            day: _day,
-            notes: group.notes.text,
-            sets: group.sets
-                .where((set) => set.completed)
-                .map((set) => (id: set.id, value: set.value!, reps: set.reps)),
-          ),
-    ];
-    try {
-      await ref.read(actionsProvider).log(drafts, original: _entry);
-      if (mounted) {
-        announce(context, 'Workout saved.');
-        _sheetRoute.finish();
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = describeError(
-            error,
-            fallback: 'Couldn’t save your workout. Your draft is still here.',
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _delete() async {
     if (_busy || _confirming) return;
     _confirming = true;
@@ -595,11 +482,9 @@ class _LogPageState extends ConsumerState<LogPage> {
     _ExerciseInput group,
     _SetInput set, {
     bool invalid = false,
-    bool unlock = false,
   }) {
     setState(() {
       group.activeSet = set;
-      if (_liveWorkout && unlock) set.completed = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || group.activeSet != set || !group.sets.contains(set)) {
@@ -619,21 +504,6 @@ class _LogPageState extends ConsumerState<LogPage> {
     _activateSet(group, set);
   }
 
-  void _completeSet(_ExerciseInput group, _SetInput set) {
-    if (_busy || set.completed) return;
-    setState(() {
-      _attempted = true;
-      _error = null;
-    });
-    if (set.value != null) {
-      FocusScope.of(context).unfocus();
-      setState(() => set.completed = true);
-      return;
-    }
-    setState(() => _error = 'Check the values before completing the set.');
-    _activateSet(group, set, invalid: true);
-  }
-
   void _removeSet(_ExerciseInput group, _SetInput set) {
     setState(() {
       final index = group.sets.indexOf(set);
@@ -644,167 +514,6 @@ class _LogPageState extends ConsumerState<LogPage> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => set.dispose());
   }
-
-  Future<void> _chooseRestDuration() async {
-    FocusScope.of(context).unfocus();
-    final option = await chooseOption(context, 'Rest timer', [
-      for (final value in _RestTimerOption.values)
-        (value: value, label: value.label, subtitle: null),
-    ]);
-    if (!mounted || option == null) return;
-    if (option == _RestTimerOption.off) {
-      try {
-        await ref.read(repositoryProvider).saveRestTimerEnabled(false);
-      } catch (error) {
-        if (mounted) {
-          announce(
-            context,
-            describeError(error, fallback: 'Couldn’t turn off the rest timer.'),
-          );
-        }
-      }
-      return;
-    }
-    if (ref.read(restTimerEnabledProvider).value != true) return;
-    _nextRestDuration = option.seconds!;
-    if (!mounted) return;
-    setState(() {});
-  }
-
-  void _startRest() => _setRestDeadline(
-    ref.read(nowProvider)().add(Duration(seconds: _nextRestDuration)),
-    _nextRestDuration,
-  );
-
-  void _adjustRest(int seconds) {
-    final deadline = _restDeadline;
-    if (deadline == null) return;
-    final now = ref.read(nowProvider)();
-    if (!deadline.isAfter(now)) return;
-    final shifted = deadline.add(Duration(seconds: seconds));
-    final adjusted = shifted.difference(now).inMilliseconds;
-    final bounded = adjusted.clamp(1000, 3600000);
-    _restDuration = (_restDuration + seconds).clamp(1, 3600);
-    _restDeadline = now.add(Duration(milliseconds: bounded));
-    _restSeconds.value = (bounded / 1000).ceil();
-    _scheduleRestTick();
-  }
-
-  void _setRestDeadline(DateTime deadline, int duration) {
-    _restDuration = duration;
-    _restDeadline = deadline;
-    _restSeconds.value = duration;
-    _scheduleRestTick();
-  }
-
-  void _scheduleRestTick() {
-    final now = ref.read(nowProvider);
-    _restTimer?.cancel();
-    _restTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      final milliseconds = _restDeadline!.difference(now()).inMilliseconds;
-      _restSeconds.value = (milliseconds / 1000).ceil().clamp(0, 3600);
-      if (milliseconds <= 0) timer.cancel();
-    });
-  }
-
-  void _clearRestTimer() {
-    _restTimer?.cancel();
-    _restDeadline = null;
-    _restSeconds.value = null;
-  }
-
-  Widget _restStatus() => ValueListenableBuilder(
-    valueListenable: _restSeconds,
-    builder: (context, seconds, _) {
-      final complete = seconds == 0;
-      final timerAction = QuietButton(
-        'Rest ${clockValue(_nextRestDuration)}',
-        _busy ? null : _chooseRestDuration,
-        icon: LucideIcons.timer,
-      );
-      return Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: Space.formWidth),
-          child: LayoutBuilder(
-            builder: (context, constraints) => Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: Space.pageInset(constraints.maxWidth),
-              ),
-              child: seconds == null
-                  ? OverflowBar(
-                      alignment: MainAxisAlignment.spaceBetween,
-                      overflowAlignment: OverflowBarAlignment.end,
-                      spacing: Space.sm,
-                      children: [
-                        timerAction,
-                        QuietButton('Start rest', _busy ? null : _startRest),
-                      ],
-                    )
-                  : Column(
-                      children: [
-                        if (complete)
-                          const Divider()
-                        else
-                          ExcludeSemantics(
-                            child: LinearProgressIndicator(
-                              value: seconds / _restDuration,
-                              minHeight: 2,
-                              borderRadius: BorderRadius.circular(1),
-                              backgroundColor: context.colors.border,
-                              color: context.colors.green,
-                            ),
-                          ),
-                        OverflowBar(
-                          alignment: MainAxisAlignment.spaceBetween,
-                          overflowAlignment: OverflowBarAlignment.end,
-                          spacing: Space.sm,
-                          children: [
-                            if (complete)
-                              Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  'Rest complete',
-                                  style: context.type.bodySmall,
-                                ),
-                              )
-                            else ...[
-                              Semantics(
-                                label:
-                                    'Rest time remaining ${clockValue(seconds)}',
-                                child: Text(
-                                  clockValue(seconds),
-                                  style: context.type.titleSmall,
-                                ),
-                              ),
-                              QuietButton(
-                                '−15 sec',
-                                _busy ? null : () => _adjustRest(-15),
-                              ),
-                              QuietButton(
-                                '+15 sec',
-                                _busy ? null : () => _adjustRest(15),
-                              ),
-                            ],
-                            Tooltip(
-                              message: complete
-                                  ? 'Dismiss timer'
-                                  : 'Stop rest timer',
-                              child: QuietButton(
-                                complete ? 'Done' : 'Stop',
-                                _clearRestTimer,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
 
   Widget _valueInput(_SetInput set, {required bool autofocus}) {
     final timed = set.measurement == Measurement.duration;
@@ -818,7 +527,7 @@ class _LogPageState extends ConsumerState<LogPage> {
               controller: secondary ? set.second : set.first,
               focusNode: secondary ? set.secondFocus : set.firstFocus,
               autofocus: autofocus && !secondary,
-              enabled: !_busy && (!_liveWorkout || !set.completed),
+              enabled: !_busy,
               fontSize: size,
               decimal: !secondary && set.measurement.usesWeight,
               hint: timed && secondary
@@ -912,7 +621,7 @@ class _LogPageState extends ConsumerState<LogPage> {
           );
         }
         final active = input.activeSet;
-        final canCopy = !_busy && (!_liveWorkout || !active.completed);
+        final canCopy = !_busy;
         final row = RowLink(
           title: 'Previous',
           subtitle:
@@ -935,7 +644,7 @@ class _LogPageState extends ConsumerState<LogPage> {
   }
 
   void _copyPrevious(_SetInput set, PreviousSet previous) {
-    if (_busy || (_liveWorkout && set.completed)) return;
+    if (_busy) return;
     setState(() {
       if (set.measurement == Measurement.duration) {
         set.first.text = '${previous.value ~/ 60}';
@@ -998,7 +707,7 @@ class _LogPageState extends ConsumerState<LogPage> {
           ],
         ),
         const SizedBox(height: Space.md),
-        if (input.showsSets || _liveWorkout)
+        if (input.showsSets)
           Row(
             children: [
               Expanded(
@@ -1011,9 +720,7 @@ class _LogPageState extends ConsumerState<LogPage> {
                 RoundControl(
                   LucideIcons.circleMinus,
                   'Remove set ${input.sets.indexOf(active) + 1}',
-                  _busy || (_liveWorkout && active.completed)
-                      ? null
-                      : () => _removeSet(input, active),
+                  _busy ? null : () => _removeSet(input, active),
                 ),
             ],
           ),
@@ -1030,28 +737,12 @@ class _LogPageState extends ConsumerState<LogPage> {
                 (widget.request?.repeatEntries.isEmpty ?? true),
           ),
         ),
-        if (_liveWorkout)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: QuietButton(
-              active.completed ? 'Undo complete set' : 'Complete set',
-              _busy
-                  ? null
-                  : active.completed
-                  ? () => _activateSet(input, active, unlock: true)
-                  : () => _completeSet(input, active),
-              icon: active.completed
-                  ? LucideIcons.rotateCcw
-                  : LucideIcons.check,
-            ),
-          ),
         const SizedBox(height: Space.md),
         for (final (index, set) in input.sets.indexed)
           if (set != active)
             RowLink(
               key: ObjectKey(set),
               title: 'Set ${index + 1}',
-              subtitle: _liveWorkout && set.completed ? 'Completed' : null,
               detail: switch (set.value) {
                 final value? => measure(
                   value,
@@ -1063,7 +754,7 @@ class _LogPageState extends ConsumerState<LogPage> {
               },
               onTap: _busy ? null : () => _activateSet(input, set),
             ),
-        if (input.exercise.trackSets || _liveWorkout)
+        if (input.exercise.trackSets)
           QuietButton(
             'Add set',
             _busy || input.sets.length >= maxSetsPerEntry
@@ -1123,9 +814,7 @@ class _LogPageState extends ConsumerState<LogPage> {
     bool isEditorDirty() => editorDirty?.call() ?? false;
     bool isEditorBusy() => editorBusy?.call() ?? false;
     final busy = _busy || isEditorBusy();
-    final firstStep =
-        _step == _LogStep.chooseExercise &&
-        (!_liveWorkout || _groups.isNotEmpty);
+    final firstStep = _step == _LogStep.chooseExercise;
     final route = _sheetRoute;
     void close() =>
         _close(editorDirty: isEditorDirty(), editorBusy: isEditorBusy());
@@ -1154,9 +843,6 @@ class _LogPageState extends ConsumerState<LogPage> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(restTimerEnabledProvider, (_, next) {
-      if (next.asData?.value == false) _clearRestTimer();
-    });
     if (_step == _LogStep.createExercise) {
       return ExerciseEditor.inSheet(
         onCreated: _useCreatedExercise,
@@ -1230,9 +916,7 @@ class _LogPageState extends ConsumerState<LogPage> {
       if (_groups.length == 1) _notes(_groups.single),
     ];
     final footer = ActionFooter(
-      label: _liveWorkout
-          ? 'Finish workout'
-          : _entry == null
+      label: _entry == null
           ? _groups.every((group) => group.exercise.trackSets)
                 ? 'Save $count ${count == 1 ? 'set' : 'sets'}'
                 : 'Save activity'
@@ -1266,14 +950,8 @@ class _LogPageState extends ConsumerState<LogPage> {
     final choosing = _step != _LogStep.sets;
     final adding = _step == _LogStep.addExercise;
     final current = _selectedGroup;
-    final canUseTimer =
-        _liveWorkout &&
-        !choosing &&
-        ref.watch(restTimerEnabledProvider).value == true;
     return _sheet(
-      title: _liveWorkout && !adding
-          ? 'Live workout'
-          : choosing
+      title: choosing
           ? 'Choose exercise'
           : repeatSourceDay != null && repeatEntries.isNotEmpty
           ? 'Repeat workout'
@@ -1298,7 +976,6 @@ class _LogPageState extends ConsumerState<LogPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: FormProblem(_error),
                   ),
-                if (canUseTimer) _restStatus(),
                 footer,
               ],
             ),
@@ -1308,11 +985,6 @@ class _LogPageState extends ConsumerState<LogPage> {
               onSelect: (item) =>
                   _select(item.exercise, knownNoHistory: item.lastDay == null),
               onCreate: _createExercise,
-              liveWorkout: _liveWorkout,
-              onStartLiveWorkout:
-                  !_liveWorkout && widget.request == null && _groups.isEmpty
-                  ? _startLiveWorkout
-                  : null,
               search: adding ? _additionalSearch : _search,
               selected: adding ? null : current?.exercise.id,
               excluded: {
@@ -1416,7 +1088,6 @@ class _SetInput {
   final String? id;
   final TextEditingController first, second;
   final firstFocus = FocusNode(), secondFocus = FocusNode();
-  bool completed = false;
 
   bool get _timed => measurement == Measurement.duration;
   int? get _minutes =>

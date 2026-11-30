@@ -583,68 +583,42 @@ void main() {
     }
   });
 
-  testWidgets('rest timer runs without changing the logging draft', (
+  testWidgets('live rest timer runs without changing the logging draft', (
     tester,
   ) async {
-    var now = fixedNow;
     final repo = TrackerRepository(TrackerDatabase(NativeDatabase.memory()));
-    await repo.createExercise(
+    final exercise = await repo.createExercise(
       'Push-ups',
       Measurement.repetitions,
       trackSets: true,
     );
     await repo.saveRestTimerEnabled(true);
     try {
-      await _pumpApp(
-        tester,
-        repo,
-        width: 360,
-        height: 740,
-        scale: 1.3,
-        reducedMotion: true,
-        now: () => now,
-      );
-      await tapText(tester, 'Log your first result');
+      await _pumpApp(tester, repo);
       await tapText(tester, 'Start live workout');
-      await tapText(tester, 'Push-ups');
-      await tester.enterText(find.byType(TextFormField).first, '12');
-      final timerControl = find.text('Rest 1:30');
-      expect(timerControl.hitTestable(), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
-      await tapText(tester, 'Start rest');
-      expect(find.text('1:30'), findsOneWidget);
-      final progress = find.byType(LinearProgressIndicator);
-      final save = find.widgetWithText(FilledButton, 'Finish workout');
-      expect(tester.getTopLeft(progress).dx, tester.getTopLeft(save).dx);
-      expect(
-        tester.getBottomLeft(progress).dy,
-        lessThan(tester.getTopLeft(save).dy),
+      await tapText(tester, exercise.name);
+      final restSwitch = find.ancestor(
+        of: find.text('Rest timer'),
+        matching: find.byType(SwitchListTile),
       );
-      expect(tester.widget<LinearProgressIndicator>(progress).value, 1);
-
-      now = now.add(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('1:29'), findsOneWidget);
-      await tester.tap(find.byTooltip('Stop rest timer'));
+      expect(restSwitch, findsOneWidget);
+      if (!tester.widget<SwitchListTile>(restSwitch).value) {
+        await tester.tap(restSwitch);
+        await tester.pumpAndSettle();
+      }
+      await tester.enterText(find.byType(TextFormField).first, '12');
+      expect(find.text('Review workout'), findsOneWidget);
+      await tapText(tester, 'Complete set');
+      expect(find.text('Rest'), findsOneWidget);
+      final skipRest = find.text('Skip rest');
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
       await tester.pumpAndSettle();
-      expect(find.text('1:29'), findsNothing);
-
-      await tapText(tester, 'Start rest');
-      expect(find.text('1:30'), findsOneWidget);
-      now = now.add(const Duration(minutes: 2));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Rest complete'), findsOneWidget);
-
-      await tapText(tester, 'Done');
-      await tester.tap(timerControl);
+      await tester.ensureVisible(skipRest);
+      await tester.tap(skipRest);
       await tester.pumpAndSettle();
-      await tapText(tester, 'Turn off rest timer');
-      expect(timerControl, findsNothing);
-      expect(find.text('Start rest'), findsNothing);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect((await repo.snapshot()).entries, isEmpty);
 
-      await tapText(tester, 'Complete set');
+      await tapText(tester, 'Review workout');
       await tapText(tester, 'Finish workout');
       expect((await repo.snapshot()).entries.single.sets.single.value, 12);
       expect(tester.takeException(), isNull);
